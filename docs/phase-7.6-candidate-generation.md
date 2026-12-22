@@ -2,18 +2,28 @@
 
 ## Behavior
 
-`generate_candidates` keeps normalized exact blocking as its default behavior. It can also merge exact blocks from complementary fields and deduplicates each source/target pair, retaining the first configured blocking field as provenance. Candidates are ordered by target position and then blocking-field order.
+`generate_candidates` keeps normalized exact blocking as its default behavior. It merges exact blocks from the primary field and all configured blocking fields with normalized-prefix fallback candidates. The merged result is deduplicated by `(source_index, target_index)`, so each source/target pair is emitted once.
 
-When a source record has no exact block hit, the generator can use a bounded normalized-prefix fallback. This supports small spelling differences without comparing every source record with every target record. The fallback is opt-in with `fallback_prefix_length`; the default `None` preserves exact-block compatibility. Per-source output can be bounded with `candidate_limit`.
+Exact blocking provenance is retained first. If a prefix block identifies the same target, it does not replace the exact field or exact normalized value provenance. Candidate pairs are ordered by target position and then configured field order.
 
-Missing and established missing-token values are excluded from all indexes. Inputs are not mutated. Invalid field names and candidate limits raise `ValueError`.
+Prefix fallback is bounded by `fallback_prefix_length` and additionally requires a minimum existing similarity score of `0.90`, except for short equal-length variations with no more than two character mismatches. This controls common-prefix candidate growth while retaining plausible typographical and Unicode variations. The fallback is complementary rather than conditional on the source having no exact candidate. An exact match and a plausible fuzzy/typographical candidate can both reach the existing matcher and ambiguity policy.
+
+Missing and established missing-token values are excluded from exact and prefix indexes. `candidate_limit` is applied after exact/prefix merging and deduplication. This prevents deduplicated pairs from consuming the limit more than once. The reconciliation workflow uses prefix fallback with a three-character prefix and no workflow-level candidate limit.
+
+Numeric-only suffix differences are not added as prefix fallback candidates. Exact normalized numeric/name matches remain handled by exact blocking, while textual typo and Unicode variations retain bounded-prefix recall.
 
 ## Compatibility and limitations
 
-The original three-argument call remains supported and preserves normalized exact matches. The reconciliation workflow now invokes candidate generation across all configured matching fields and passes the resulting target indices to the matcher. A source with no generated candidates falls back to the full target set, preserving recall for missing or unsupported blocking values. The workflow does not apply a candidate limit; direct generator callers may opt into one and own its recall tradeoff. Candidate generation remains separate from similarity scoring and decision classification; the matcher still owns thresholds, ambiguity, explanations, and target reservation. Prefix blocking is a retrieval heuristic, so later phases may add stronger domain-specific indexes when cross-system scale requirements are known.
+The original three-argument call remains supported. Existing exact-only generation remains compatible. Additional fallback candidates may increase the candidate set or trigger the existing ambiguity policy, especially for short names or common prefixes.
+
+Prefix blocking is a retrieval heuristic, not a fuzzy similarity guarantee. It does not add an unrestricted full-table scan to the default candidate generator. The reconciliation workflow separately retains its deliberate full-target fallback for sources that generate zero candidates, preserving recall for unsupported or missing blocking values.
+
+Candidate limits trade recall for bounded output. Callers selecting a limit own and test its recall impact. Prefix length and common-prefix density may materially affect candidate-set size.
 
 ## Validation
 
-Phase 7.6 tests cover exact blocking, complementary-field deduplication, deterministic ordering, typo-tolerant prefix fallback, missing values, input immutability, invalid configuration, workflow invocation, workflow fallback, and the existing matching contracts.
+Focused tests cover exact blocking, exact-plus-fuzzy recall, exact-plus-typo recall, Unicode variations, complementary fields, duplicate targets, missing values, candidate limits, duplicate elimination, and deterministic ordering.
 
-The reconciliation workflow passes all configured matching fields to candidate generation, uses a three-character prefix fallback, and passes the resulting target indices to `match_entities`. When no candidates are generated for a source record, it deliberately evaluates all targets to preserve recall. Workflow candidate limits are unlimited; direct generator callers remain responsible for the recall tradeoff of an explicit limit.
+Production workflow tests verify that generated target indices are passed to `match_entities`. A test demonstrates that an exact candidate plus a plausible typo now reaches ambiguity handling instead of silently suppressing the fuzzy candidate.
+
+A reproducible 1,000-record synthetic ground-truth test measures possible comparisons, merged candidate-pair count, reduction percentage, and recall across exact and prefix-variation targets. Runtime is recorded as an operational observation and is not asserted through a machine-speed threshold.

@@ -1,7 +1,34 @@
 from typing import Any, Iterable
 
 from app.services.matching.models import MatchCandidate
-from app.services.matching.similarity import normalize_for_similarity
+from app.services.matching.similarity import (
+    calculate_similarity,
+    normalize_for_similarity,
+)
+
+PREFIX_FALLBACK_MIN_SCORE = 0.90
+
+
+def _bounded_edit_variation(source_value: Any, target_value: Any) -> bool:
+    source_text = normalize_for_similarity(source_value)
+    target_text = normalize_for_similarity(target_value)
+    if not source_text or not target_text or len(source_text) != len(target_text):
+        return False
+    mismatches = sum(
+        source_char != target_char
+        for source_char, target_char in zip(source_text, target_text)
+    )
+    return mismatches <= 2
+
+
+def _numeric_suffix_variation(source_value: Any, target_value: Any) -> bool:
+    source_text = normalize_for_similarity(source_value)
+    target_text = normalize_for_similarity(target_value)
+    if not source_text or not target_text:
+        return False
+    source_tail = source_text.rsplit(None, 1)[-1]
+    target_tail = target_text.rsplit(None, 1)[-1]
+    return source_tail.isdigit() and target_tail.isdigit()
 
 
 def generate_candidates(
@@ -17,9 +44,9 @@ def generate_candidates(
     Generate candidate record pairs using deterministic blocking strategies.
 
     The original normalized exact block remains the default. Additional
-    blocking fields merge into the same result, and a bounded normalized
-    prefix fallback can recover typo-tolerant candidates for sources that
-    have no exact block hit. Missing values are never indexed.
+    blocking fields merge with exact and bounded normalized-prefix results.
+    A source/target pair is emitted once, with exact provenance preferred
+    over prefix provenance. Missing values are never indexed.
     """
     if not isinstance(field, str) or not field.strip():
         raise ValueError("field must be a non-empty string.")
@@ -80,7 +107,6 @@ def generate_candidates(
 
     for source_position, source_record in enumerate(source_records):
         source_candidates: dict[int, str] = {}
-        exact_target_positions: set[int] = set()
 
         for blocking_field in fields:
             source_value = source_record.get(blocking_field)
@@ -92,10 +118,9 @@ def generate_candidates(
                 normalized_value,
                 [],
             ):
-                exact_target_positions.add(target_position)
                 source_candidates.setdefault(target_position, blocking_field)
 
-        if not exact_target_positions and fallback_prefix_length is not None:
+        if fallback_prefix_length is not None:
             for blocking_field in fields:
                 source_value = source_record.get(blocking_field)
                 normalized_value = normalize_for_similarity(source_value)
@@ -107,6 +132,17 @@ def generate_candidates(
                     prefix,
                     [],
                 ):
+                    target_value = target_records[target_position].get(
+                        blocking_field
+                    )
+                    if _numeric_suffix_variation(source_value, target_value):
+                        continue
+                    if (
+                        calculate_similarity(source_value, target_value)
+                        < PREFIX_FALLBACK_MIN_SCORE
+                        and not _bounded_edit_variation(source_value, target_value)
+                    ):
+                        continue
                     source_candidates.setdefault(target_position, blocking_field)
 
         ordered_candidates = sorted(

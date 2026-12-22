@@ -274,3 +274,27 @@ def test_workflow_rejects_missing_reconciliation_field():
             reconciliation_fields=["email"],
         )
 
+
+def test_workflow_exact_plus_fuzzy_candidates_require_ambiguity_review():
+    result = run_reconciliation_workflow(
+        source_dataframe=pd.DataFrame(
+            [{"name": "Rahul Kumar", "amount": 100}]
+        ),
+        target_dataframe=pd.DataFrame(
+            [
+                {"name": "Rahul Kumar", "amount": 100},
+                {"name": "Rahul Kumer", "amount": 100},
+            ]
+        ),
+        matching_fields=["name"],
+        reconciliation_fields=["amount"],
+        ambiguity_margin=0.10,
+    )
+
+    match = result.matches[0]
+    assert match.status == "review_required"
+    assert match.target_index is None
+    assert match.reason == "ambiguous_candidates"
+    assert match.explanation is not None
+    assert match.explanation.decision.second_best_score is not None
+
