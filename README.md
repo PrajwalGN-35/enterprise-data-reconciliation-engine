@@ -503,10 +503,10 @@ Enterprise Data Reconciliation Engine
 
 Latest verified checkpoint: Phase 7.12 — Integration & Release Readiness Verification
 
-Verified repository pre-release checkpoint: 510 passed, 0 failed, 1 warning.
+Verified repository release checkpoint: 510 passed, 0 failed, 1 warning.
 
 The warning is a FastAPI/httpx TestClient Starlette deprecation warning.
 
-A release commit and synchronization with origin/main are pending final manifest approval.
+Release commit `b7dd0ed7a8f7670b903e147d430565215540962d` is pushed to `main` and synchronized with `origin/main`.
 
-No Phase 7.12 release tag is claimed until the release commit is created and pushed.
+No separate Phase 7.12 release tag is claimed.
