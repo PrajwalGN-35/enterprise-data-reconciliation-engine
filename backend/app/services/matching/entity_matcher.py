@@ -210,10 +210,19 @@ def match_entities(
 
     all_target_indices = range(len(target_records))
 
-    results: list[EntityMatch] = []
+    results: list[EntityMatch | None] = [None] * len(source_records)
     used_target_indices: set[int] = set()
 
-    for source_index, source_record in enumerate(source_records):
+    source_processing_order = sorted(
+        range(len(source_records)),
+        key=lambda source_index: (
+            _canonical_record_key(source_records[source_index], fields),
+            source_index,
+        ),
+    )
+
+    for source_index in source_processing_order:
+        source_record = source_records[source_index]
         ranked_candidates: list[tuple[float, int, _ScoredCandidate]] = []
         evaluated_candidates: list[tuple[float, int, _ScoredCandidate]] = []
 
@@ -251,7 +260,11 @@ def match_entities(
             )
 
         ranked_candidates.sort(
-            key=lambda item: (-item[0], item[1]),
+            key=lambda item: (
+                -item[0],
+                _canonical_record_key(target_records[item[1]], fields),
+                item[1],
+            ),
         )
 
         if not ranked_candidates:
@@ -275,25 +288,23 @@ def match_entities(
                 if diagnostic_candidate is not None
                 else 0
             )
-            results.append(
-                EntityMatch(
-                    source_index=source_index,
-                    target_index=None,
-                    status="no_match",
-                    confidence=0.0,
-                    method="fuzzy",
-                    reason="no_candidate",
-                    explanation=_decision_explanation(
-                        decision="no_match",
-                        rule="no_candidate",
-                        threshold=None,
-                        best_score=diagnostic_score,
-                        second_best_score=None,
-                        comparable_field_count=diagnostic_count,
-                        field_evidence=diagnostic_evidence,
-                        summary="No eligible fuzzy candidate was found.",
-                    ),
-                )
+            results[source_index] = EntityMatch(
+                source_index=source_index,
+                target_index=None,
+                status="no_match",
+                confidence=0.0,
+                method="fuzzy",
+                reason="no_candidate",
+                explanation=_decision_explanation(
+                    decision="no_match",
+                    rule="no_candidate",
+                    threshold=None,
+                    best_score=diagnostic_score,
+                    second_best_score=None,
+                    comparable_field_count=diagnostic_count,
+                    field_evidence=diagnostic_evidence,
+                    summary="No eligible fuzzy candidate was found.",
+                ),
             )
             continue
 
@@ -312,29 +323,27 @@ def match_entities(
             if (
                 best_score - second_score < ambiguity_margin
             ):
-                results.append(
-                    EntityMatch(
-                        source_index=source_index,
-                        target_index=None,
-                        status="review_required",
-                        confidence=best_score,
-                        method="fuzzy",
-                        field_scores=best_field_scores,
-                        reason="ambiguous_candidates",
-                        explanation=_decision_explanation(
-                            decision="review_required",
-                            rule="ambiguity_margin",
-                            threshold=ambiguity_margin,
-                            best_score=best_score,
-                            second_best_score=second_score,
-                            comparable_field_count=len(best_field_scores),
-                            field_evidence=best_field_evidence,
-                            summary=(
-                                "The best candidates are within the "
-                                "configured ambiguity margin."
-                            ),
+                results[source_index] = EntityMatch(
+                    source_index=source_index,
+                    target_index=None,
+                    status="review_required",
+                    confidence=best_score,
+                    method="fuzzy",
+                    field_scores=best_field_scores,
+                    reason="ambiguous_candidates",
+                    explanation=_decision_explanation(
+                        decision="review_required",
+                        rule="ambiguity_margin",
+                        threshold=ambiguity_margin,
+                        best_score=best_score,
+                        second_best_score=second_score,
+                        comparable_field_count=len(best_field_scores),
+                        field_evidence=best_field_evidence,
+                        summary=(
+                            "The best candidates are within the "
+                            "configured ambiguity margin."
                         ),
-                    )
+                    ),
                 )
                 continue
 
@@ -363,30 +372,42 @@ def match_entities(
         if status != "no_match":
             used_target_indices.add(best_target)
 
-        results.append(
-            EntityMatch(
-                source_index=source_index,
-                target_index=(
-                    best_target
-                    if status != "no_match"
-                    else None
-                ),
-                status=status,
-                confidence=best_score,
-                method="fuzzy",
-                field_scores=best_field_scores,
-                reason=reason,
-                explanation=_decision_explanation(
-                    decision=status,
-                    rule=decision_rule,
-                    threshold=decision_threshold,
-                    best_score=best_score,
-                    second_best_score=second_score,
-                    comparable_field_count=len(best_field_scores),
-                    field_evidence=best_field_evidence,
-                    summary=decision_summary,
-                ),
-            )
+        results[source_index] = EntityMatch(
+            source_index=source_index,
+            target_index=(
+                best_target
+                if status != "no_match"
+                else None
+            ),
+            status=status,
+            confidence=best_score,
+            method="fuzzy",
+            field_scores=best_field_scores,
+            reason=reason,
+            explanation=_decision_explanation(
+                decision=status,
+                rule=decision_rule,
+                threshold=decision_threshold,
+                best_score=best_score,
+                second_best_score=second_score,
+                comparable_field_count=len(best_field_scores),
+                field_evidence=best_field_evidence,
+                summary=decision_summary,
+            ),
         )
 
-    return results
+    if any(result is None for result in results):
+        raise RuntimeError("Fuzzy matching did not produce a result for every source record.")
+
+    return [result for result in results if result is not None]
+
+
+def _canonical_record_key(
+    record: dict[str, Any],
+    fields: list[str],
+) -> tuple[str, ...]:
+    """Return a normalized, field-ordered key for deterministic tie-breaking."""
+    return tuple(
+        normalize_for_similarity(record.get(field)) or ""
+        for field in fields
+    )

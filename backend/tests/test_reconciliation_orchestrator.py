@@ -5,6 +5,7 @@ import app.services.reconciliation.orchestrator as orchestrator
 from app.services.reconciliation.orchestrator import (
     run_reconciliation_workflow,
 )
+from app.services.matching.exact_matcher import match_entities_exact
 
 
 def test_workflow_reconciles_matching_records():
@@ -297,4 +298,136 @@ def test_workflow_exact_plus_fuzzy_candidates_require_ambiguity_review():
     assert match.reason == "ambiguous_candidates"
     assert match.explanation is not None
     assert match.explanation.decision.second_best_score is not None
+
+
+def test_workflow_exact_normalized_composite_match_has_full_confidence():
+    result = run_reconciliation_workflow(
+        source_dataframe=pd.DataFrame([
+            {"customer_id": " CUST-001 ", "email": "Rahul@Example.com", "amount": 100}
+        ]),
+        target_dataframe=pd.DataFrame([
+            {"customer_id": "cust-001", "email": "rahul@example.com", "amount": 100}
+        ]),
+        matching_fields=["customer_id", "email"],
+        reconciliation_fields=["amount"],
+    )
+
+    match = result.matches[0]
+    assert match.status == "matched"
+    assert match.method == "fuzzy"
+    assert match.target_index == 0
+    assert match.confidence == 1.0
+    assert match.field_scores == {"customer_id": 1.0, "email": 1.0}
+    assert [item.outcome for item in match.explanation.field_evidence] == [
+        "exact",
+        "exact",
+    ]
+
+
+def test_workflow_duplicate_source_composite_keys_preserve_target_uniqueness():
+    result = run_reconciliation_workflow(
+        source_dataframe=pd.DataFrame([
+            {"customer_id": "CUST-001", "email": "A@EXAMPLE.COM", "amount": 100},
+            {"customer_id": "cust-001", "email": "a@example.com", "amount": 100},
+        ]),
+        target_dataframe=pd.DataFrame([
+            {"customer_id": "cust-001", "email": "a@example.com", "amount": 100}
+        ]),
+        matching_fields=["customer_id", "email"],
+        reconciliation_fields=["amount"],
+    )
+
+    assert result.matches[0].status == "matched"
+    assert result.matches[0].target_index == 0
+    assert result.matches[1].status == "no_match"
+    assert result.matches[1].target_index is None
+    assert result.matches[1].reason == "no_candidate"
+
+
+def test_workflow_duplicate_normalized_target_keys_require_ambiguity_review():
+    result = run_reconciliation_workflow(
+        source_dataframe=pd.DataFrame([
+            {"customer_id": "CUST-001", "email": "a@example.com", "amount": 100}
+        ]),
+        target_dataframe=pd.DataFrame([
+            {"customer_id": "CUST-001", "email": "A@EXAMPLE.COM", "amount": 100},
+            {"customer_id": "cust-001", "email": "a@example.com", "amount": 100},
+        ]),
+        matching_fields=["customer_id", "email"],
+        reconciliation_fields=["amount"],
+    )
+
+    match = result.matches[0]
+    assert match.status == "review_required"
+    assert match.reason == "ambiguous_candidates"
+    assert match.target_index is None
+    assert match.explanation.decision.best_score == 1.0
+    assert match.explanation.decision.second_best_score == 1.0
+
+
+def test_workflow_missing_composite_field_can_match_on_populated_fields():
+    result = run_reconciliation_workflow(
+        source_dataframe=pd.DataFrame([
+            {"customer_id": "CUST-001", "email": None, "amount": 100}
+        ]),
+        target_dataframe=pd.DataFrame([
+            {"customer_id": "cust-001", "email": "a@example.com", "amount": 100}
+        ]),
+        matching_fields=["customer_id", "email"],
+        reconciliation_fields=["amount"],
+    )
+
+    match = result.matches[0]
+    assert match.status == "matched"
+    assert match.method == "fuzzy"
+    assert match.confidence == 1.0
+    assert match.field_scores == {"customer_id": 1.0}
+    assert [item.outcome for item in match.explanation.field_evidence] == [
+        "exact",
+        "missing",
+    ]
+
+
+def test_workflow_exact_plus_fuzzy_candidate_reaches_ambiguity_policy():
+    result = run_reconciliation_workflow(
+        source_dataframe=pd.DataFrame([
+            {"name": "Rahul Kumar", "amount": 100}
+        ]),
+        target_dataframe=pd.DataFrame([
+            {"name": "Rahul Kumar", "amount": 100},
+            {"name": "Rahul Kumer", "amount": 100},
+        ]),
+        matching_fields=["name"],
+        reconciliation_fields=["amount"],
+        ambiguity_margin=0.10,
+    )
+
+    match = result.matches[0]
+    assert match.status == "review_required"
+    assert match.target_index is None
+    assert match.reason == "ambiguous_candidates"
+
+
+def test_dedicated_and_production_exact_semantics_are_deliberately_distinct():
+    source = [{"customer_id": "CUST-001", "email": None}]
+    target = [{"customer_id": "cust-001", "email": "a@example.com"}]
+
+    dedicated = match_entities_exact(source, target, ["customer_id", "email"])[0]
+    production = run_reconciliation_workflow(
+        source_dataframe=pd.DataFrame([
+            {"customer_id": "CUST-001", "email": None, "amount": 100}
+        ]),
+        target_dataframe=pd.DataFrame([
+            {"customer_id": "cust-001", "email": "a@example.com", "amount": 100}
+        ]),
+        matching_fields=["customer_id", "email"],
+        reconciliation_fields=["amount"],
+    ).matches[0]
+
+    assert dedicated.status == "no_match"
+    assert dedicated.reason == "missing_matching_value"
+    assert production.status == "matched"
+    assert production.method == "fuzzy"
+    assert production.confidence == 1.0
+    assert production.field_scores == {"customer_id": 1.0}
 

@@ -123,10 +123,16 @@ def _best_candidate_evidence(
         # Prefer the most exact fields, then the most comparable fields.
         # Original target order resolves ties deterministically.
         candidates.append(
-            (-exact_count, -comparable_count, target_index, evidence)
+            (
+                -exact_count,
+                -comparable_count,
+                _canonical_record_key(target_record, fields),
+                target_index,
+                evidence,
+            )
         )
 
-    return min(candidates, key=lambda item: item[:3])[3]
+    return min(candidates, key=lambda item: item[:4])[4]
 
 
 def _explanation(
@@ -146,6 +152,16 @@ def _explanation(
             ),
             summary=summary,
         ),
+    )
+
+
+def _canonical_record_key(
+    record: dict[str, Any],
+    fields: list[str],
+) -> tuple[str, ...]:
+    return tuple(
+        normalize_for_similarity(record.get(field)) or ""
+        for field in fields
     )
 
 

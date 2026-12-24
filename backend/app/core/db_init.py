@@ -1,10 +1,16 @@
 from app.core.database import Base, engine
-from ..models import AuditLog, CrossSystemReport, ReconciliationRun, QualityRun
+from sqlalchemy.engine import Engine
+from ..models import (
+    AuditLog,
+    CrossSystemReport,
+    QualityAssessment,
+    QualityRun,
+    ReconciliationRun,
+)
 
 
-def init_db() -> None:
-    from ..models.quality_assessment import QualityAssessment
-
-Base.metadata.create_all(bind=engine)
-from ..models.quality_run import QualityRun
+def init_db(database_engine: Engine | None = None) -> None:
+    """Create all registered tables for an explicitly selected database."""
+    selected_engine = database_engine if database_engine is not None else engine
+    Base.metadata.create_all(bind=selected_engine)
 

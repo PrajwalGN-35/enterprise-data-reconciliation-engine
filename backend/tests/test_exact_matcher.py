@@ -268,6 +268,29 @@ def test_entity_match_without_explanation_remains_compatible():
     assert result.explanation is None
 
 
+def test_no_exact_match_evidence_is_stable_under_target_reversal():
+    source = [{"id": "Z", "email": "a@example.com"}]
+    targets = [
+        {"id": "z", "email": "b@example.com"},
+        {"id": "X", "email": "a@example.com"},
+    ]
+
+    forward = match_entities_exact(source, targets, ["id", "email"])[0]
+    reversed_result = match_entities_exact(
+        source,
+        list(reversed(targets)),
+        ["id", "email"],
+    )[0]
+
+    assert [
+        (item.field, item.outcome)
+        for item in forward.explanation.field_evidence
+    ] == [
+        (item.field, item.outcome)
+        for item in reversed_result.explanation.field_evidence
+    ]
+
+
 def test_no_match_explains_all_composite_key_fields():
     source = [{"id": "A-1", "email": "a@example.com", "region": "north"}]
     target = [{"id": "A-1", "email": "b@example.com", "region": "south"}]

@@ -524,3 +524,54 @@ def test_invalid_thresholds_are_rejected():
         raise AssertionError(
             "Expected ValueError for invalid thresholds."
         )
+
+
+def test_matching_is_stable_when_source_and_target_lists_are_reversed():
+    source_names = ["Alpha", "Alph"]
+    target_names = ["Alpha", "Alphx"]
+
+    forward = match_entities(
+        [{"name": name} for name in source_names],
+        [{"name": name} for name in target_names],
+        fields=["name"],
+    )
+    reversed_result = match_entities(
+        [{"name": name} for name in reversed(source_names)],
+        [{"name": name} for name in reversed(target_names)],
+        fields=["name"],
+    )
+
+    forward_pairs = {
+        (
+            source_names[match.source_index],
+            target_names[match.target_index],
+        )
+        for match in forward
+        if match.target_index is not None
+    }
+    reversed_pairs = {
+        (
+            source_names[len(source_names) - 1 - match.source_index],
+            target_names[len(target_names) - 1 - match.target_index],
+        )
+        for match in reversed_result
+        if match.target_index is not None
+    }
+
+    assert forward_pairs == reversed_pairs
+
+
+def test_duplicate_candidate_target_indices_are_rejected():
+    try:
+        match_entities(
+            [{"name": "Rahul"}],
+            [{"name": "Rahul"}],
+            fields=["name"],
+            candidate_target_indices={0: [0, 0]},
+        )
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(
+            "Expected ValueError for duplicate candidate target indices."
+        )

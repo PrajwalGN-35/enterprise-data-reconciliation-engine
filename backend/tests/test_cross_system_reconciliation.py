@@ -452,3 +452,60 @@ def test_cross_system_preserves_ambiguity_and_target_uniqueness():
         match.explanation.decision.rule == "ambiguity_margin"
         for match in result.workflow.matches
     )
+
+
+def test_cross_system_normalized_exact_composite_match():
+    result = run_cross_system_reconciliation(
+        CrossSystemDataset(
+            "crm",
+            "customers",
+            pd.DataFrame([
+                {"id": " CUST-001 ", "email": "Rahul@Example.com", "amount": 100}
+            ]),
+            record_id_field="id",
+        ),
+        CrossSystemDataset(
+            "erp",
+            "customers",
+            pd.DataFrame([
+                {"id": "cust-001", "email": "rahul@example.com", "amount": 100}
+            ]),
+            record_id_field="id",
+        ),
+        matching_fields=["id", "email"],
+        reconciliation_fields=["amount"],
+    )
+
+    match = result.workflow.matches[0]
+    assert match.status == "matched"
+    assert match.target_index == 0
+    assert match.confidence == 1.0
+    assert match.field_scores == {"id": 1.0, "email": 1.0}
+
+
+def test_cross_system_missing_composite_field_matches_on_populated_field():
+    result = run_cross_system_reconciliation(
+        CrossSystemDataset(
+            "crm",
+            "customers",
+            pd.DataFrame([
+                {"id": "CUST-001", "email": None, "amount": 100}
+            ]),
+            record_id_field="id",
+        ),
+        CrossSystemDataset(
+            "erp",
+            "customers",
+            pd.DataFrame([
+                {"id": "cust-001", "email": "a@example.com", "amount": 100}
+            ]),
+            record_id_field="id",
+        ),
+        matching_fields=["id", "email"],
+        reconciliation_fields=["amount"],
+    )
+
+    match = result.workflow.matches[0]
+    assert match.status == "matched"
+    assert match.confidence == 1.0
+    assert match.field_scores == {"id": 1.0}

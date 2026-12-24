@@ -10,6 +10,10 @@ Existing Phase 7.9 tests cover malformed report payloads, invalid indexes, non-f
 
 The current hot path uses indexed candidate generation for populated blocking fields and a deliberate full-target fallback when no candidates are generated. No benchmark or SLA exists in the repository, so no optimization threshold is asserted. A reproducible local measurement on the current environment processed 1,000 source and 1,000 target synthetic customer rows in approximately 0.081534 seconds, producing 1,000 matches. This is an observation, not a production capacity guarantee.
 
+Matching now processes sources in canonical normalized-field order and uses canonical target values plus physical index as stable tie-breakers. Results are restored to original source-index order. Exact-match diagnostic evidence uses the same canonical tie-break. This prevents source/target list reversal from changing assignment or explanation evidence while preserving one-to-one assignment.
+
+The candidate recall benchmark on 1,000 source and 1,000 target synthetic rows generated 271,000 candidates, recalled all 1,000 ground-truth pairs, reduced the 1,000,000 possible pair space by 72.90%, and completed in approximately 8.1788 seconds on the current Windows environment. This result is an observation, not a production capacity guarantee.
+
 The phase does not add caching, concurrency, global assignment, or speculative optimization. Future performance work should measure representative datasets and memory usage before changing these semantics.
 
 ## Limitations
