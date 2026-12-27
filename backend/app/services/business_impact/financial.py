@@ -150,7 +150,8 @@ def summarize_financial_impacts(
 ) -> FinancialImpactSummary:
     impact_items = list(impacts)
     exposure: dict[str, dict[str, Decimal | int | None]] = {}
-    seen_exposures: set[str] = set()
+    seen_exposures: set[tuple[str, str]] = set()
+    duplicate_exposure_count = 0
     impacted_ids: set[str] = set()
     impacted_transactions: set[str] = set()
     incomplete = False
@@ -166,8 +167,12 @@ def summarize_financial_impacts(
             reasons.add("missing_currency")
             continue
 
-        exposure_key = impact.exposure_id or impact.discrepancy_id
+        exposure_key = (
+            impact.currency,
+            impact.exposure_id or impact.discrepancy_id,
+        )
         if exposure_key in seen_exposures:
+            duplicate_exposure_count += 1
             reasons.add("duplicate_exposure_suppressed")
             continue
         seen_exposures.add(exposure_key)
@@ -199,7 +204,7 @@ def summarize_financial_impacts(
         currency_exposure=exposure,
         impacted_discrepancy_count=len(impacted_ids),
         impacted_transaction_count=len(impacted_transactions),
-        duplicate_exposure_count=max(0, len(impact_items) - len(seen_exposures)),
+        duplicate_exposure_count=duplicate_exposure_count,
         status="incomplete" if incomplete else "complete",
         reason_codes=tuple(sorted(reasons)),
     )

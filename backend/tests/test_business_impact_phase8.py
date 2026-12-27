@@ -302,3 +302,76 @@ def test_api_assess_rejects_invalid_amount():
         }]
     })
     assert response.status_code == 400
+
+
+def test_orchestrator_keeps_severity_incomplete_when_financial_impact_is_incomplete():
+    assessments, _ = assess_business_impact([{
+        "discrepancy_id": "MISSING-AMOUNT",
+        "field": "amount",
+        "source_amount": None,
+        "target_amount": "100.00",
+        "currency": "INR",
+        "missing_target_record": True,
+        "business_criticality": "50",
+        "data_quality_severity": "50",
+    }])
+
+    assessment = assessments[0]
+    assert assessment.financial_impact.status == "incomplete"
+    assert assessment.severity.status == "incomplete"
+    assert assessment.severity.severity is None
+    assert assessment.risk.status == "incomplete"
+    assert assessment.risk.risk_score is None
+
+
+def test_duplicate_exposure_count_uses_only_complete_currency_canonical_keys():
+    complete_inr_a = calculate_financial_impact(FinancialEvidence(
+        discrepancy_id="INR-A",
+        field="amount",
+        source_amount=Decimal("100"),
+        target_amount=Decimal("110"),
+        currency="INR",
+        duplicate_exposure_id="txn-1",
+    ))
+    complete_inr_duplicate = calculate_financial_impact(FinancialEvidence(
+        discrepancy_id="INR-B",
+        field="amount",
+        source_amount=Decimal("100"),
+        target_amount=Decimal("120"),
+        currency="INR",
+        duplicate_exposure_id="txn-1",
+    ))
+    complete_usd_same_identifier = calculate_financial_impact(FinancialEvidence(
+        discrepancy_id="USD-A",
+        field="amount",
+        source_amount=Decimal("100"),
+        target_amount=Decimal("112"),
+        currency="USD",
+        duplicate_exposure_id="txn-1",
+    ))
+    incomplete_a = calculate_financial_impact(FinancialEvidence(
+        discrepancy_id="INCOMPLETE-A",
+        field="amount",
+        source_amount=None,
+        target_amount=Decimal("100"),
+        currency="INR",
+        duplicate_exposure_id="txn-incomplete",
+    ))
+    incomplete_duplicate = calculate_financial_impact(FinancialEvidence(
+        discrepancy_id="INCOMPLETE-B",
+        field="amount",
+        source_amount=None,
+        target_amount=Decimal("100"),
+        currency="INR",
+        duplicate_exposure_id="txn-incomplete",
+    ))
+
+    summary = summarize_financial_impacts([
+        complete_inr_a,
+        complete_inr_duplicate,
+        complete_usd_same_identifier,
+        incomplete_a,
+        incomplete_duplicate,
+    ])
+
+    assert summary.duplicate_exposure_count == 1

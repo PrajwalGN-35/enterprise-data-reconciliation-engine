@@ -10,9 +10,11 @@ from .models import (
     BusinessImpactAssessment,
     BusinessImpactSummary,
     FinancialEvidence,
+    RiskAssessment,
+    SeverityAssessment,
 )
-from .risk import RiskConfig, assess_risk
-from .severity import SeverityConfig, assess_severity
+from .risk import RISK_CONFIG_VERSION, RiskConfig, assess_risk
+from .severity import SEVERITY_CONFIG_VERSION, SeverityConfig, assess_severity
 
 
 def evidence_from_dict(data: Mapping[str, Any]) -> FinancialEvidence:
@@ -72,26 +74,42 @@ def assess_business_impact(
         business_criticality = optional_decimal_config(raw, "business_criticality") if isinstance(raw, Mapping) else None
         data_quality_severity = optional_decimal_config(raw, "data_quality_severity") if isinstance(raw, Mapping) else None
 
-        severity = assess_severity(
-            absolute_exposure=impact.gross_absolute_exposure,
-            percentage_difference=impact.percentage_difference,
-            missing_record=evidence.missing_source_record or evidence.missing_target_record,
-            category=evidence.category,
-            business_criticality=business_criticality,
-            data_reliability=(Decimal("100") - data_quality_severity if data_quality_severity is not None else None),
-            currency_available=evidence.currency is not None,
-            config=severity_config,
-        )
+        if impact.status != "complete":
+            severity = SeverityAssessment(
+                severity=None,
+                status="incomplete",
+                reason_codes=tuple(dict.fromkeys(impact.reason_codes)),
+                config_version=SEVERITY_CONFIG_VERSION,
+            )
+            risk = RiskAssessment(
+                risk_score=None,
+                risk_level=None,
+                status="incomplete",
+                factors=(),
+                reason_codes=tuple(dict.fromkeys(impact.reason_codes)),
+                config_version=RISK_CONFIG_VERSION,
+            )
+        else:
+            severity = assess_severity(
+                absolute_exposure=impact.gross_absolute_exposure,
+                percentage_difference=impact.percentage_difference,
+                missing_record=evidence.missing_source_record or evidence.missing_target_record,
+                category=evidence.category,
+                business_criticality=business_criticality,
+                data_reliability=(Decimal("100") - data_quality_severity if data_quality_severity is not None else None),
+                currency_available=evidence.currency is not None,
+                config=severity_config,
+            )
 
-        risk = assess_risk(
-            absolute_exposure=impact.gross_absolute_exposure,
-            percentage_difference=impact.percentage_difference,
-            missing_record=evidence.missing_source_record or evidence.missing_target_record,
-            business_criticality=business_criticality,
-            data_quality_severity=data_quality_severity,
-            currency_available=evidence.currency is not None,
-            config=risk_config,
-        )
+            risk = assess_risk(
+                absolute_exposure=impact.gross_absolute_exposure,
+                percentage_difference=impact.percentage_difference,
+                missing_record=evidence.missing_source_record or evidence.missing_target_record,
+                business_criticality=business_criticality,
+                data_quality_severity=data_quality_severity,
+                currency_available=evidence.currency is not None,
+                config=risk_config,
+            )
 
         explanations: list[str] = []
         explanations.append(f"Difference basis: {impact.difference_basis} (target minus source).")

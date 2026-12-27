@@ -17,7 +17,7 @@ def build_business_impact_summary(
     risk_distribution: dict[str, int] = {}
     source_impact: dict[str, dict[str, object]] = {}
     category_impact: dict[str, dict[str, object]] = {}
-    seen_exposures: set[str] = set()
+    seen_exposures: set[tuple[str, str]] = set()
     affected_transactions: set[str] = set()
     incomplete_count = 0
 
@@ -31,34 +31,37 @@ def build_business_impact_summary(
         if item.transaction_id:
             affected_transactions.add(item.transaction_id)
 
-        exposure_id = item.financial_impact.exposure_id if hasattr(item.financial_impact, "exposure_id") else item.discrepancy_id
-        if exposure_id in seen_exposures:
-            continue
-        seen_exposures.add(exposure_id)
-
         impact = item.financial_impact
-        if impact.status == "complete" and impact.currency:
-            gross[impact.currency] = gross.get(impact.currency, Decimal("0.00")) + (impact.gross_absolute_exposure or Decimal("0.00"))
-            net[impact.currency] = net.get(impact.currency, Decimal("0.00")) + (impact.net_difference or Decimal("0.00"))
-            unmatched[impact.currency] = unmatched.get(impact.currency, Decimal("0.00")) + (impact.unmatched_financial_value or Decimal("0.00"))
+        if impact.status != "complete" or not impact.currency:
+            continue
 
-            source = item.source_system or "Unknown"
-            source_bucket = source_impact.setdefault(source, {"count": 0, "gross_by_currency": {}, "net_by_currency": {}})
-            source_bucket["count"] = int(source_bucket["count"])
-            source_bucket["count"] += 1
-            source_gross = source_bucket["gross_by_currency"]
-            source_net = source_bucket["net_by_currency"]
-            source_gross[impact.currency] = source_gross.get(impact.currency, Decimal("0.00")) + (impact.gross_absolute_exposure or Decimal("0.00"))
-            source_net[impact.currency] = source_net.get(impact.currency, Decimal("0.00")) + (impact.net_difference or Decimal("0.00"))
+        exposure_id = impact.exposure_id or item.discrepancy_id
+        exposure_key = (impact.currency, exposure_id)
+        if exposure_key in seen_exposures:
+            continue
+        seen_exposures.add(exposure_key)
 
-            category = item.category or "unclassified"
-            category_bucket = category_impact.setdefault(category, {"count": 0, "gross_by_currency": {}, "net_by_currency": {}})
-            category_bucket["count"] = int(category_bucket["count"])
-            category_bucket["count"] += 1
-            category_gross = category_bucket["gross_by_currency"]
-            category_net = category_bucket["net_by_currency"]
-            category_gross[impact.currency] = category_gross.get(impact.currency, Decimal("0.00")) + (impact.gross_absolute_exposure or Decimal("0.00"))
-            category_net[impact.currency] = category_net.get(impact.currency, Decimal("0.00")) + (impact.net_difference or Decimal("0.00"))
+        gross[impact.currency] = gross.get(impact.currency, Decimal("0.00")) + (impact.gross_absolute_exposure or Decimal("0.00"))
+        net[impact.currency] = net.get(impact.currency, Decimal("0.00")) + (impact.net_difference or Decimal("0.00"))
+        unmatched[impact.currency] = unmatched.get(impact.currency, Decimal("0.00")) + (impact.unmatched_financial_value or Decimal("0.00"))
+
+        source = item.source_system or "Unknown"
+        source_bucket = source_impact.setdefault(source, {"count": 0, "gross_by_currency": {}, "net_by_currency": {}})
+        source_bucket["count"] = int(source_bucket["count"])
+        source_bucket["count"] += 1
+        source_gross = source_bucket["gross_by_currency"]
+        source_net = source_bucket["net_by_currency"]
+        source_gross[impact.currency] = source_gross.get(impact.currency, Decimal("0.00")) + (impact.gross_absolute_exposure or Decimal("0.00"))
+        source_net[impact.currency] = source_net.get(impact.currency, Decimal("0.00")) + (impact.net_difference or Decimal("0.00"))
+
+        category = item.category or "unclassified"
+        category_bucket = category_impact.setdefault(category, {"count": 0, "gross_by_currency": {}, "net_by_currency": {}})
+        category_bucket["count"] = int(category_bucket["count"])
+        category_bucket["count"] += 1
+        category_gross = category_bucket["gross_by_currency"]
+        category_net = category_bucket["net_by_currency"]
+        category_gross[impact.currency] = category_gross.get(impact.currency, Decimal("0.00")) + (impact.gross_absolute_exposure or Decimal("0.00"))
+        category_net[impact.currency] = category_net.get(impact.currency, Decimal("0.00")) + (impact.net_difference or Decimal("0.00"))
 
     reasons = ("currency_exposure_groups_are_separate",)
     if incomplete_count:
