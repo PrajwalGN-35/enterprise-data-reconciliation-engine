@@ -8,6 +8,15 @@ from typing import Any
 ASSESSMENT_VERSION = "8.0.0"
 
 
+def normalize_field_name(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("field must be a string.")
+    normalized = value.strip().lower()
+    if not normalized:
+        raise ValueError("field must not be whitespace-only.")
+    return normalized
+
+
 @dataclass(frozen=True)
 class FinancialEvidence:
     discrepancy_id: str
@@ -29,17 +38,14 @@ class FinancialEvidence:
     target_transaction_id: str | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.discrepancy_id, str):
+        discrepancy_id = self.discrepancy_id
+        if not isinstance(discrepancy_id, str):
             raise ValueError("discrepancy_id must be a string.")
-        discrepancy_id = self.discrepancy_id.strip()
+        discrepancy_id = discrepancy_id.strip()
         if not discrepancy_id:
             raise ValueError("discrepancy_id must not be whitespace-only.")
 
-        if not isinstance(self.field, str):
-            raise ValueError("field must be a string.")
-        field = self.field.strip()
-        if not field:
-            raise ValueError("field must not be whitespace-only.")
+        field = normalize_field_name(self.field)
 
         duplicate_exposure_id = self.duplicate_exposure_id
         if duplicate_exposure_id is not None:

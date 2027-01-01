@@ -10,6 +10,7 @@ from .models import (
     BusinessImpactAssessment,
     BusinessImpactSummary,
     FinancialEvidence,
+    normalize_field_name,
 )
 from .risk import RiskConfig, assess_risk
 from .severity import SeverityConfig, assess_severity
@@ -23,9 +24,7 @@ def evidence_from_dict(data: Mapping[str, Any]) -> FinancialEvidence:
     if raw_field is None:
         field = "unclassified"
     else:
-        field = str(raw_field).strip()
-        if not field:
-            raise ValueError("field must not be whitespace-only.")
+        field = normalize_field_name(raw_field)
 
     duplicate_exposure_id = data.get("duplicate_exposure_id")
     if duplicate_exposure_id is not None:
@@ -181,11 +180,7 @@ def assess_persisted_report_payload(
 
     normalized_fields: set[str] = set()
     for field in financial_fields:
-        if not isinstance(field, str):
-            raise ValueError("financial_fields must contain only strings.")
-        normalized_field = field.strip().lower()
-        if not normalized_field:
-            raise ValueError("financial_fields must not contain whitespace-only names.")
+        normalized_field = normalize_field_name(field)
         normalized_fields.add(normalized_field)
     fields = normalized_fields
 
@@ -238,9 +233,10 @@ def assess_persisted_report_payload(
             raw_field = discrepancy.get("field")
             if not isinstance(raw_field, str):
                 raise ValueError("discrepancy field must be a non-empty string.")
-            normalized_field = raw_field.strip().lower()
-            if not normalized_field:
-                raise ValueError("discrepancy field must not be whitespace-only.")
+            try:
+                normalized_field = normalize_field_name(raw_field)
+            except ValueError:
+                raise ValueError("discrepancy field must not be whitespace-only.") from None
 
         reconciliation_status = reconciliation.get("status")
         if reconciliation_status not in {"matched", "discrepancy", "missing_target", "review_required"}:
@@ -248,7 +244,7 @@ def assess_persisted_report_payload(
 
         if reconciliation_status == "missing_target":
             discrepancies_by_field = {
-                str(discrepancy.get("field") or "").strip().lower(): discrepancy
+                normalize_field_name(discrepancy.get("field")): discrepancy
                 for discrepancy in discrepancies
             }
             for field_index, field in enumerate(sorted(fields)):
@@ -275,7 +271,7 @@ def assess_persisted_report_payload(
             continue
 
         for discrepancy_index, discrepancy in enumerate(discrepancies):
-            field = str(discrepancy.get("field") or "").strip().lower()
+            field = normalize_field_name(discrepancy.get("field"))
             if field not in fields:
                 continue
             evidence_items.append({

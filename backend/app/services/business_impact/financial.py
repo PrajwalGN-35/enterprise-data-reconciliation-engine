@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal, DecimalException, InvalidOperation, ROUND_HALF_UP
 from math import isfinite
 from typing import Iterable
+import re
 
 from .models import FinancialEvidence, FinancialImpact, FinancialImpactSummary
 
@@ -13,6 +14,29 @@ except ImportError:
 
 
 DEFAULT_QUANTUM = Decimal("0.01")
+
+
+_MONEY_TEXT_PATTERN = re.compile(
+    r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"
+)
+_GROUPED_MONEY_PATTERN = re.compile(
+    r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$"
+)
+
+
+def _normalize_money_text(value: str) -> str:
+    text = value.strip()
+    if not text:
+        raise ValueError("amount is missing.")
+
+    if "," in text:
+        if not _GROUPED_MONEY_PATTERN.fullmatch(text):
+            raise ValueError("amount contains malformed comma grouping.")
+        text = text.replace(",", "")
+    elif not _MONEY_TEXT_PATTERN.fullmatch(text):
+        raise ValueError("amount is not a valid monetary value.")
+
+    return text
 
 
 def parse_decimal(value: object, *, field_name: str = "amount") -> Decimal:
@@ -37,11 +61,17 @@ def parse_decimal(value: object, *, field_name: str = "amount") -> Decimal:
     if isinstance(value, float):
         if not isfinite(value):
             raise ValueError(f"{field_name} must be finite.")
-    if isinstance(value, Decimal):
+    if isinstance(value, str):
+        text = _normalize_money_text(value)
+        try:
+            parsed = Decimal(text)
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"{field_name} is not a valid monetary value.") from exc
+    elif isinstance(value, Decimal):
         parsed = value
     else:
         try:
-            parsed = Decimal(str(value).strip().replace(",", ""))
+            parsed = Decimal(str(value).strip())
         except (InvalidOperation, ValueError, AttributeError) as exc:
             raise ValueError(f"{field_name} is not a valid monetary value.") from exc
     if not parsed.is_finite():

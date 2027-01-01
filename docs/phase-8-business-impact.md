@@ -151,3 +151,6 @@ Assessments retain identifiers, currencies, status, explanations, factor contrib
 - CSV, JSON, and XLSX exports include reconciled value, potential exposure, exposure ID, severity/risk configuration versions, explanations, and reason codes in addition to existing summary fields.
 - Discrepancy IDs and field names are stripped of surrounding whitespace; whitespace-only IDs or fields are rejected.
 - Persisted discrepancy entries must be mappings with non-empty field names; malformed entries are rejected rather than ignored.
+
+- Monetary strings accept ungrouped decimals and correctly grouped thousands separators such as `1,234.56`; malformed groups such as `1,2`, `1,2,3`, or `12,34,567` are rejected.
+- Direct evidence fields and persisted-report field names use the same trim-and-lowercase canonical normalization.

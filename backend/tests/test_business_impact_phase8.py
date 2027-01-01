@@ -1168,3 +1168,39 @@ def test_financial_evidence_dataclass_normalizes_canonical_identifiers():
 def test_financial_evidence_dataclass_rejects_whitespace_canonical_ids(kwargs, match):
     with pytest.raises(ValueError, match=match):
         FinancialEvidence(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("100", Decimal("100")),
+        ("100.50", Decimal("100.50")),
+        (".50", Decimal("0.50")),
+        ("-125.25", Decimal("-125.25")),
+        ("0", Decimal("0")),
+        ("1,000", Decimal("1000")),
+        ("1,234.56", Decimal("1234.56")),
+        ("-12,345,678.90", Decimal("-12345678.90")),
+    ],
+)
+def test_parse_decimal_accepts_valid_decimal_and_grouping(value, expected):
+    assert parse_decimal(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1,2",
+        "1,2,3",
+        "12,34,567",
+        "12,345,",
+        ",123",
+        "123,",
+        "1,,000",
+        "1,00.5",
+        "not-money",
+    ],
+)
+def test_parse_decimal_rejects_malformed_comma_grouping(value):
+    with pytest.raises(ValueError):
+        parse_decimal(value)

@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.services.business_impact.models import normalize_field_name
+
 
 class FinancialEvidenceRequest(BaseModel):
     discrepancy_id: str = Field(min_length=1)
@@ -24,13 +26,18 @@ class FinancialEvidenceRequest(BaseModel):
     business_criticality: Any | None = None
     data_quality_severity: Any | None = None
 
-    @field_validator("discrepancy_id", "field")
+    @field_validator("discrepancy_id")
     @classmethod
-    def normalize_required_identifier(cls, value: str) -> str:
+    def normalize_discrepancy_id(cls, value: str) -> str:
         normalized = value.strip()
         if not normalized:
             raise ValueError("value must not be whitespace-only")
         return normalized
+
+    @field_validator("field")
+    @classmethod
+    def normalize_field(cls, value: str) -> str:
+        return normalize_field_name(value)
 
     @field_validator("duplicate_exposure_id")
     @classmethod
@@ -56,9 +63,7 @@ class BusinessImpactReportRequest(BaseModel):
     def normalize_financial_fields(cls, values: list[str]) -> list[str]:
         normalized: list[str] = []
         for value in values:
-            field = value.strip().lower()
-            if not field:
-                raise ValueError("financial_fields must not contain whitespace-only names")
+            field = normalize_field_name(value)
             if field not in normalized:
                 normalized.append(field)
         return normalized
