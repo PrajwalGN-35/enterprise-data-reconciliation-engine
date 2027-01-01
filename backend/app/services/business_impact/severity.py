@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from .models import SeverityAssessment
-
 
 SEVERITY_CONFIG_VERSION = "8-severity-1.0"
 
@@ -35,6 +34,9 @@ class SeverityConfig:
             raise ValueError("Exposure thresholds must be strictly descending.")
         if not self.critical_percentage > self.high_percentage > self.medium_percentage:
             raise ValueError("Percentage thresholds must be strictly descending.")
+        valid_minimums = {"Informational", "Low", "Medium", "High", "Critical"}
+        if self.missing_record_minimum not in valid_minimums:
+            raise ValueError("missing_record_minimum must be one of: Informational, Low, Medium, High, Critical.")
 
 
 def assess_severity(
@@ -105,7 +107,9 @@ def assess_severity(
             reasons.append("percentage_medium_threshold")
 
     if missing_record:
-        severity_rank = max(severity_rank, 3)
+        severities = ("Informational", "Low", "Medium", "High", "Critical")
+        minimum_rank = severities.index(config.missing_record_minimum)
+        severity_rank = max(severity_rank, minimum_rank)
         reasons.append("missing_financial_record")
 
     if business_criticality is not None:

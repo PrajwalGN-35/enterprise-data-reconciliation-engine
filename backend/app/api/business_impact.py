@@ -41,7 +41,9 @@ def _assessment_payload(item: Any) -> dict[str, Any]:
     return {
         "discrepancy_id": item.discrepancy_id,
         "transaction_id": item.transaction_id,
+        "target_transaction_id": item.target_transaction_id,
         "batch_id": item.batch_id,
+        "report_id": item.report_id,
         "category": item.category,
         "source_system": item.source_system,
         "target_system": item.target_system,

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, InvalidOperation, ROUND_HALF_UP
 from math import isfinite
 from typing import Iterable
 
 from .models import FinancialEvidence, FinancialImpact, FinancialImpactSummary
+
+try:
+    import pandas as pd
+except ImportError:
+    pd = None
 
 
 DEFAULT_QUANTUM = Decimal("0.01")
@@ -13,6 +18,20 @@ DEFAULT_QUANTUM = Decimal("0.01")
 def parse_decimal(value: object, *, field_name: str = "amount") -> Decimal:
     if value is None:
         raise ValueError(f"{field_name} is missing.")
+    if isinstance(value, str) and not value.strip():
+        raise ValueError(f"{field_name} is missing.")
+
+    if pd is not None and not isinstance(value, (str, bytes)):
+        missing_value = False
+        try:
+            missing = pd.isna(value)
+            if not hasattr(missing, "__len__"):
+                missing_value = bool(missing)
+        except (TypeError, ValueError):
+            missing_value = False
+        if missing_value:
+            raise ValueError(f"{field_name} is missing.")
+
     if isinstance(value, bool):
         raise ValueError(f"{field_name} must be a Decimal-compatible value, not a boolean.")
     if isinstance(value, float):
@@ -33,7 +52,10 @@ def parse_decimal(value: object, *, field_name: str = "amount") -> Decimal:
 def quantize_money(value: Decimal, quantum: Decimal = DEFAULT_QUANTUM) -> Decimal:
     if not isinstance(quantum, Decimal) or not quantum.is_finite() or quantum <= 0:
         raise ValueError("quantum must be a positive finite Decimal.")
-    return value.quantize(quantum, rounding=ROUND_HALF_UP)
+    try:
+        return value.quantize(quantum, rounding=ROUND_HALF_UP)
+    except DecimalException as exc:
+        raise ValueError("Monetary value cannot be safely quantized.") from exc
 
 
 def absolute_financial_difference(source_amount: Decimal, target_amount: Decimal) -> Decimal:
@@ -46,11 +68,17 @@ def relative_financial_difference(source_amount: Decimal, target_amount: Decimal
     return ((target_amount - source_amount) / abs(source_amount)) * Decimal("100")
 
 
-def normalize_currency(currency: str | None) -> str | None:
+def normalize_currency(currency: object) -> str | None:
     if currency is None:
         return None
+    if not isinstance(currency, str):
+        raise ValueError("currency must be a three-letter currency code.")
     normalized = currency.strip().upper()
-    return normalized or None
+    if not normalized:
+        return None
+    if len(normalized) != 3 or not normalized.isascii() or not normalized.isalpha():
+        raise ValueError("currency must be a three-letter currency code.")
+    return normalized
 
 
 def calculate_financial_impact(
@@ -67,7 +95,7 @@ def calculate_financial_impact(
         reasons.append("missing_source_record")
     if evidence.missing_target_record:
         reasons.append("missing_target_record")
-    if evidence.currency is None:
+    if currency is None:
         reasons.append("missing_currency")
 
     if currency is None:
@@ -90,6 +118,31 @@ def calculate_financial_impact(
 
     if evidence.source_amount is None or evidence.target_amount is None:
         unmatched = evidence.source_amount if evidence.source_amount is not None else evidence.target_amount
+        unmatched_value = quantize_money(abs(unmatched), quantum) if unmatched is not None else None
+        return FinancialImpact(
+            discrepancy_id=evidence.discrepancy_id,
+            status="incomplete",
+            currency=currency,
+            net_difference=None,
+            gross_absolute_exposure=unmatched_value,
+            percentage_difference=None,
+            unmatched_financial_value=unmatched_value,
+            reconciled_financial_value=Decimal("0.00"),
+            potential_financial_exposure=unmatched_value,
+            difference_basis="target_minus_source",
+            reason_codes=tuple(dict.fromkeys(reasons)),
+            transaction_id=evidence.transaction_id,
+            batch_id=evidence.batch_id,
+            exposure_id=evidence.duplicate_exposure_id or evidence.discrepancy_id,
+        )
+
+    if evidence.missing_source_record or evidence.missing_target_record:
+        unmatched = None
+        if evidence.missing_source_record and not evidence.missing_target_record:
+            unmatched = evidence.target_amount
+        elif evidence.missing_target_record and not evidence.missing_source_record:
+            unmatched = evidence.source_amount
+
         unmatched_value = quantize_money(abs(unmatched), quantum) if unmatched is not None else None
         return FinancialImpact(
             discrepancy_id=evidence.discrepancy_id,

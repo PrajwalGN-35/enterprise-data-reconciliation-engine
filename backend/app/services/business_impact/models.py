@@ -25,6 +25,33 @@ class FinancialEvidence:
     duplicate_exposure_id: str | None = None
     reversal: bool = False
     refund: bool = False
+    report_id: str | None = None
+    target_transaction_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.discrepancy_id, str):
+            raise ValueError("discrepancy_id must be a string.")
+        discrepancy_id = self.discrepancy_id.strip()
+        if not discrepancy_id:
+            raise ValueError("discrepancy_id must not be whitespace-only.")
+
+        if not isinstance(self.field, str):
+            raise ValueError("field must be a string.")
+        field = self.field.strip()
+        if not field:
+            raise ValueError("field must not be whitespace-only.")
+
+        duplicate_exposure_id = self.duplicate_exposure_id
+        if duplicate_exposure_id is not None:
+            if not isinstance(duplicate_exposure_id, str):
+                raise ValueError("duplicate_exposure_id must be a string.")
+            duplicate_exposure_id = duplicate_exposure_id.strip()
+            if not duplicate_exposure_id:
+                raise ValueError("duplicate_exposure_id must not be whitespace-only.")
+
+        object.__setattr__(self, "discrepancy_id", discrepancy_id)
+        object.__setattr__(self, "field", field)
+        object.__setattr__(self, "duplicate_exposure_id", duplicate_exposure_id)
 
 
 @dataclass(frozen=True)
@@ -95,6 +122,8 @@ class BusinessImpactAssessment:
     severity: SeverityAssessment
     risk: RiskAssessment
     explanation: tuple[str, ...]
+    target_transaction_id: str | None = None
+    report_id: str | None = None
 
 
 @dataclass(frozen=True)

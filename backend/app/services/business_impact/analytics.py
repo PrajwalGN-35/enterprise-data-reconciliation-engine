@@ -71,7 +71,7 @@ def build_business_impact_summary(
         total_gross_financial_exposure=gross,
         total_net_financial_difference=net,
         total_unmatched_financial_value=unmatched,
-        impacted_discrepancy_count=sum(severity_distribution.values()),
+        impacted_discrepancy_count=len({item.discrepancy_id for item in items}),
         affected_transaction_count=len(affected_transactions),
         severity_distribution=severity_distribution,
         risk_distribution=risk_distribution,

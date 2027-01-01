@@ -91,7 +91,7 @@ No Phase 8 database models or migrations are required. Assessments are determini
 
 ## Testing
 
-The required regression baseline is 510 existing tests. Phase 8 focused tests cover monetary precision, negative/zero/null values, invalid values, missing currency, refunds/reversals, currency separation, duplicate exposure suppression, severity boundaries, missing severity evidence, risk weights, missing risk factors, filtering, sorting, pagination, exports, and API compatibility.
+The required regression baseline is 510 existing tests. Phase 8 focused tests cover monetary precision, negative/zero/null values, invalid values, missing currency, refunds/reversals, currency separation, duplicate exposure suppression, unknown reconciliation statuses, missing-source and missing-target mapping, severity boundaries, missing severity evidence, risk weights, missing risk factors, filtering, sorting, pagination, exports, and API compatibility.
 
 ## Known limitations
 
@@ -104,3 +104,50 @@ The required regression baseline is 510 existing tests. Phase 8 focused tests co
 ## Future compatibility
 
 Assessments retain identifiers, currencies, status, explanations, factor contributions, reason codes, and configuration versions for later human-review, AI-explanation, governance, or production-hardening phases.
+
+## Currency Contract
+
+- Currency validation is syntactic: present values must be three ASCII alphabetic characters. Lowercase and surrounding whitespace are normalized to uppercase. Known ISO 4217 membership is not enforced, so unknown three-letter identifiers such as `ZZZ` remain representable rather than inventing a restrictive allowlist.
+
+## Canonical Exposure Semantics
+
+- Transaction IDs are metadata only. Two discrepancies with the same transaction ID but different discrepancy IDs remain separate exposures.
+- An explicit `duplicate_exposure_id` is the only supplied value that marks multiple discrepancies as the same exposure.
+- If no explicit duplicate ID exists, the discrepancy ID is the canonical exposure ID.
+- Deduplication keys include currency, so identical IDs in INR and USD remain separate exposures.
+
+## Persisted reconciliation report mapping
+
+- Authoritative reconciliation statuses are `matched`, `discrepancy`, `missing_target`, and `review_required`.
+- `missing_target` creates one incomplete evidence item per configured financial field and is never processed again as a discrepancy item.
+- A synthetic or unsupported `missing_source` status is rejected explicitly; the original reconciliation engine does not generate it.
+- Unknown reconciliation statuses are rejected instead of silently producing partial assessments.
+- Complete outcomes create one evidence item per selected financial field discrepancy.
+- Transaction IDs come from source record references and remain metadata; report IDs and discrepancy IDs remain traceable.
+
+## Analytics semantics
+
+- `impacted_discrepancy_count` is the count of unique discrepancy IDs in the assessment set.
+- Confirmed financial totals include only complete, currency-bearing, deduplicated exposures.
+- Incomplete assessments remain visible in severity/risk distributions and the incomplete count.
+- Duplicate exposure counts include only repeated complete canonical `(currency, exposure_id)` keys.
+- Empty CSV exports contain stable header fields rather than an empty byte response.
+- Empty XLSX exports include stable assessment column headers.
+
+- Persisted assessments retain report ID, source transaction ID, target transaction ID, and batch ID when explicitly available.
+
+## Changes from Phase 7
+
+- Missing-source or missing-target flags force an incomplete financial assessment, even if contradictory amount values are supplied; such values are not treated as a confirmed complete calculation.
+- Pandas and NumPy scalar missing values are treated as missing financial evidence.
+- Persisted `missing_target` outcomes preserve an available source amount as unmatched evidence and remain incomplete.
+- Persisted `missing_target` status is authoritative even when target-reference metadata is inconsistent.
+- Only persisted `discrepancy` outcomes create discrepancy evidence; embedded discrepancy lists on `matched` or `review_required` outcomes are ignored.
+
+## Phase 8 Contract
+
+- Persisted report `outcomes` must be a list, outcomes and reconciliation containers must be mappings, references must be mappings or null, and discrepancies must be a list.
+- Direct evidence boolean flags must be real booleans; arbitrary truthy strings or numbers are rejected.
+- CSV, JSON, and XLSX exports include reconciled value, potential exposure, exposure ID, severity/risk configuration versions, explanations, and reason codes in addition to existing summary fields.
+- Discrepancy IDs and field names are stripped of surrounding whitespace; whitespace-only IDs or fields are rejected.
+- Persisted discrepancy entries must be mappings with non-empty field names; malformed entries are rejected rather than ignored.

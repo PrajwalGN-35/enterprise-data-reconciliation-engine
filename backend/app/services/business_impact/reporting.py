@@ -4,7 +4,6 @@ from decimal import Decimal
 import csv
 import io
 import json
-from pathlib import Path
 from typing import Iterable
 
 import pandas as pd
@@ -13,6 +12,17 @@ from .models import BusinessImpactAssessment
 
 
 SEVERITY_RANK = {"Critical": 5, "High": 4, "Medium": 3, "Low": 2, "Informational": 1, "Unknown": 0}
+
+ASSESSMENT_EXPORT_FIELDS = (
+    "discrepancy_id", "transaction_id", "target_transaction_id", "batch_id", "report_id", "category",
+    "source_system", "target_system", "currency", "net_difference",
+    "gross_absolute_exposure", "percentage_difference",
+    "unmatched_financial_value", "reconciled_financial_value",
+    "potential_financial_exposure", "exposure_id", "financial_status", "severity",
+    "severity_status", "risk_score", "risk_level", "risk_status",
+    "severity_config_version", "risk_config_version", "config_version",
+    "explanation", "reason_codes",
+)
 
 
 def decimal_string(value: Decimal | None) -> str | None:
@@ -25,7 +35,9 @@ def assessment_to_export_row(item: BusinessImpactAssessment) -> dict[str, object
     return {
         "discrepancy_id": item.discrepancy_id,
         "transaction_id": item.transaction_id,
+        "target_transaction_id": item.target_transaction_id,
         "batch_id": item.batch_id,
+        "report_id": item.report_id,
         "category": item.category,
         "source_system": item.source_system,
         "target_system": item.target_system,
@@ -34,12 +46,17 @@ def assessment_to_export_row(item: BusinessImpactAssessment) -> dict[str, object
         "gross_absolute_exposure": decimal_string(financial.gross_absolute_exposure),
         "percentage_difference": decimal_string(financial.percentage_difference),
         "unmatched_financial_value": decimal_string(financial.unmatched_financial_value),
+        "reconciled_financial_value": decimal_string(financial.reconciled_financial_value),
+        "potential_financial_exposure": decimal_string(financial.potential_financial_exposure),
+        "exposure_id": financial.exposure_id,
         "financial_status": financial.status,
         "severity": item.severity.severity,
         "severity_status": item.severity.status,
         "risk_score": decimal_string(risk.risk_score),
         "risk_level": risk.risk_level,
         "risk_status": risk.status,
+        "severity_config_version": item.severity.config_version,
+        "risk_config_version": risk.config_version,
         "config_version": risk.config_version,
         "explanation": " | ".join(item.explanation),
         "reason_codes": "|".join(financial.reason_codes + item.severity.reason_codes + risk.reason_codes),
@@ -118,7 +135,10 @@ def export_assessments_json(items: Iterable[BusinessImpactAssessment]) -> bytes:
 def export_assessments_csv(items: Iterable[BusinessImpactAssessment]) -> bytes:
     rows = [assessment_to_export_row(item) for item in items]
     if not rows:
-        return b""
+        output = io.StringIO(newline="")
+        writer = csv.DictWriter(output, fieldnames=ASSESSMENT_EXPORT_FIELDS)
+        writer.writeheader()
+        return output.getvalue().encode("utf-8")
     output = io.StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
     writer.writeheader()
@@ -128,7 +148,7 @@ def export_assessments_csv(items: Iterable[BusinessImpactAssessment]) -> bytes:
 
 def export_assessments_excel(items: Iterable[BusinessImpactAssessment]) -> bytes:
     rows = [assessment_to_export_row(item) for item in items]
-    dataframe = pd.DataFrame(rows)
+    dataframe = pd.DataFrame(rows, columns=ASSESSMENT_EXPORT_FIELDS)
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         dataframe.to_excel(writer, index=False, sheet_name="Priority")

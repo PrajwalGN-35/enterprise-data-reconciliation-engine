@@ -73,6 +73,10 @@ def assess_risk(
     config: RiskConfig | None = None,
 ) -> RiskAssessment:
     config = config or RiskConfig()
+    if not isinstance(exposure_reference, Decimal) or not exposure_reference.is_finite() or exposure_reference <= 0:
+        raise ValueError("exposure_reference must be a positive finite Decimal.")
+    if not isinstance(percentage_reference, Decimal) or not percentage_reference.is_finite() or percentage_reference <= 0:
+        raise ValueError("percentage_reference must be a positive finite Decimal.")
     normalized = config.normalized_weights()
     reasons: list[str] = []
 
@@ -80,11 +84,15 @@ def assess_risk(
 
     if absolute_exposure is None or not currency_available:
         raw_factors["financial_exposure"] = (False, None, ("missing_financial_exposure" if absolute_exposure is None else "missing_currency",))
+    elif not isinstance(absolute_exposure, Decimal) or not absolute_exposure.is_finite():
+        raw_factors["financial_exposure"] = (False, None, ("invalid_financial_exposure",))
     else:
         raw_factors["financial_exposure"] = (True, _bounded(abs(absolute_exposure) / exposure_reference * Decimal("100")), ("financial_exposure_normalized",))
 
     if percentage_difference is None:
         raw_factors["percentage_difference"] = (False, None, ("missing_percentage_difference",))
+    elif not isinstance(percentage_difference, Decimal) or not percentage_difference.is_finite():
+        raw_factors["percentage_difference"] = (False, None, ("invalid_percentage_difference",))
     else:
         raw_factors["percentage_difference"] = (True, _bounded(abs(percentage_difference) / percentage_reference * Decimal("100")), ("percentage_difference_normalized",))
 

@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class FinancialEvidenceRequest(BaseModel):
@@ -8,9 +8,11 @@ class FinancialEvidenceRequest(BaseModel):
     field: str = Field(min_length=1)
     source_amount: Any | None = None
     target_amount: Any | None = None
-    currency: str | None = None
+    currency: Any | None = None
     transaction_id: str | None = None
     batch_id: str | None = None
+    report_id: str | None = None
+    target_transaction_id: str | None = None
     category: str = "unclassified"
     source_system: str | None = None
     target_system: str | None = None
@@ -22,6 +24,24 @@ class FinancialEvidenceRequest(BaseModel):
     business_criticality: Any | None = None
     data_quality_severity: Any | None = None
 
+    @field_validator("discrepancy_id", "field")
+    @classmethod
+    def normalize_required_identifier(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("value must not be whitespace-only")
+        return normalized
+
+    @field_validator("duplicate_exposure_id")
+    @classmethod
+    def normalize_duplicate_exposure_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("duplicate_exposure_id must not be whitespace-only")
+        return normalized
+
 
 class BusinessImpactAssessRequest(BaseModel):
     evidence: list[FinancialEvidenceRequest] = Field(min_length=1)
@@ -30,3 +50,15 @@ class BusinessImpactAssessRequest(BaseModel):
 class BusinessImpactReportRequest(BaseModel):
     currency: str
     financial_fields: list[str] = Field(min_length=1)
+
+    @field_validator("financial_fields")
+    @classmethod
+    def normalize_financial_fields(cls, values: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for value in values:
+            field = value.strip().lower()
+            if not field:
+                raise ValueError("financial_fields must not contain whitespace-only names")
+            if field not in normalized:
+                normalized.append(field)
+        return normalized
